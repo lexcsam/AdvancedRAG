@@ -1,6 +1,7 @@
 """
 Embedding generation utilities.
 Supports OpenAI, Anthropic (via OpenAI-compatible), and Google embeddings.
+Includes caching support via LangChain's CacheBackedEmbeddings.
 """
 
 from typing import Optional
@@ -8,6 +9,8 @@ from typing import Optional
 from langchain_core.embeddings import Embeddings
 from langchain_openai import OpenAIEmbeddings
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
+from langchain_classic.embeddings.cache import CacheBackedEmbeddings
+from langchain_classic.storage import LocalFileStore
 
 from app.config import settings
 
@@ -20,28 +23,33 @@ def get_embeddings(
     """
     Get an embeddings instance for the specified provider.
     
+    If caching is enabled, wraps the embeddings with CacheBackedEmbeddings
+    to avoid redundant API calls for previously computed embeddings.
+    
     Args:
         provider: LLM provider (openai, google). Defaults to settings.
         api_key: API key. Defaults to settings.
         model: Embedding model name. Defaults to settings.
         
     Returns:
-        Configured Embeddings instance
+        Configured Embeddings instance (with caching if enabled)
         
     Raises:
         ValueError: If provider is not supported or API key is missing
     """
     provider = provider or settings.llm_provider
+    model_name = model or settings.embedding_model
     
+    # Create base embeddings
     if provider == "openai" or provider == "anthropic":
         # Anthropic uses OpenAI embeddings since they don't have their own
         key = api_key or settings.openai_api_key
         if not key:
             raise ValueError("OpenAI API key is required for embeddings")
         
-        return OpenAIEmbeddings(
+        base_embeddings = OpenAIEmbeddings(
             openai_api_key=key,
-            model=model or settings.embedding_model,
+            model=model_name,
         )
     
     elif provider == "google":
@@ -49,13 +57,25 @@ def get_embeddings(
         if not key:
             raise ValueError("Google API key is required for embeddings")
         
-        return GoogleGenerativeAIEmbeddings(
+        base_embeddings = GoogleGenerativeAIEmbeddings(
             google_api_key=key,
-            model=model or "models/embedding-001",
+            model=model_name if model else "models/embedding-001",
         )
     
     else:
         raise ValueError(f"Unsupported embedding provider: {provider}")
+    
+    # Wrap with caching if enabled
+    if settings.embedding_cache_enabled:
+        settings.ensure_directories()  # Ensure cache dir exists
+        store = LocalFileStore(settings.embedding_cache_dir)
+        return CacheBackedEmbeddings.from_bytes_store(
+            underlying_embeddings=base_embeddings,
+            document_embedding_cache=store,
+            namespace=model_name,  # Separate cache per model
+        )
+    
+    return base_embeddings
 
 
 async def embed_texts(texts: list[str], embeddings: Optional[Embeddings] = None) -> list[list[float]]:

@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     faiss_index_path: str = Field(default="data/faiss_index")
     upload_dir: str = Field(default="data/uploads")
     
+    # Embedding cache settings
+    embedding_cache_enabled: bool = True
+    embedding_cache_dir: str = Field(default="data/embedding_cache")
+    
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"
@@ -69,6 +73,7 @@ class Settings(BaseSettings):
         """Create necessary directories if they don't exist."""
         os.makedirs(self.faiss_index_path, exist_ok=True)
         os.makedirs(self.upload_dir, exist_ok=True)
+        os.makedirs(self.embedding_cache_dir, exist_ok=True)
 
 
 # Global settings instance
